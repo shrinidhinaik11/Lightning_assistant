@@ -9,6 +9,8 @@ import pyttsx3
 from gtts import gTTS
 import os
 import threading
+import tempfile
+
 
 # --------------------------------------------------
 # INITIALIZATION
@@ -536,6 +538,7 @@ def get_answer(question):
 # --------------------------------------------------
 
 
+
 voice_lock = threading.Lock()
 
 def speak_answer(message, language=None):
@@ -552,18 +555,58 @@ def speak_answer(message, language=None):
     }
 
     code = language_codes.get(language, "en")
-    filename = "energy_trapper_voice.mp3"
 
-    try:
-        with voice_lock:
-            speech = gTTS(text=message, lang=code, slow=False)
-            speech.save(filename)
+    def generate_and_play():
+        filename = None
 
-            pygame.mixer.music.load(filename)
-            pygame.mixer.music.play()
+        try:
+            with voice_lock:
+                # Create a unique temporary audio file
+                temp_file = tempfile.NamedTemporaryFile(
+                    suffix=".mp3",
+                    delete=False
+                )
+                filename = temp_file.name
+                temp_file.close()
 
-    except Exception as error:
-        print("Speech error:", error)
+                # Generate speech
+                speech = gTTS(text=message, lang=code, slow=False)
+                speech.save(filename)
+
+                # Stop previous audio
+                pygame.mixer.music.stop()
+
+                # Play the new response
+                pygame.mixer.music.load(filename)
+                pygame.mixer.music.play()
+
+        except Exception as error:
+            print("Speech error:", error)
+
+        finally:
+            # Keep the file until playback has finished.
+            if filename:
+                def cleanup():
+                    while pygame.mixer.music.get_busy():
+                        pygame.time.wait(200)
+
+                    pygame.mixer.music.unload()
+
+                    try:
+                        os.remove(filename)
+                    except OSError:
+                        pass
+
+                threading.Thread(
+                    target=cleanup,
+                    daemon=True
+                ).start()
+
+    threading.Thread(
+        target=generate_and_play,
+        daemon=True
+    ).start()
+
 
 
 # --------------------------------------------------
